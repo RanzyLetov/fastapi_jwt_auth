@@ -29,11 +29,7 @@ class AuthService:
         self.db = db
         self.email_service = email_service
 
-    def create_user(
-        self, username: str, first_name: str, email: str, password: str, password_confirm: str
-    ):
-        if password != password_confirm:
-            raise HTTPException(status_code=400, detail="Passwords do not match.")
+    def create_user(self, username: str, first_name: str, email: str, password: str):
 
         existing_user = (
             self.db.query(User).filter(or_(User.email == email, User.username == username)).first()
@@ -57,10 +53,8 @@ class AuthService:
         self.db.add(db_user)
 
         try:
-            self.db.commit()
-            self.db.refresh(db_user)
+            self.db.flush()
         except IntegrityError:
-            logger.warning("User already exists")
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Email or username already exists.",
@@ -70,29 +64,31 @@ class AuthService:
 
     def authenticate_user(
         self,
-        username: str,
+        login: str,
         password: str,
     ):
 
-        found_user = self.db.query(User).filter(User.email == username).first()
+        found_user = (
+            self.db.query(User).filter(or_(User.username == login, User.email == login)).first()
+        )
 
         if found_user is None:
             verify_password(password=password, hashed_password=settings.DEFAULT_HASHED_PASSWORD)
-            logger.warning("Invalid email or password: %s", username)
+            logger.warning("Invalid email or password: %s", login)
             raise HTTPException(status_code=401, detail="Invalid email or password") from None
 
         if not verify_password(password=password, hashed_password=found_user.hashed_password):
-            logger.warning("Invalid email or password: %s", username)
+            logger.warning("Invalid email or password: %s", login)
             raise HTTPException(status_code=401, detail="Invalid email or password") from None
 
-        access_token = create_access_token(found_user.id, found_user.role, found_user.is_verified)
+        access_token = create_access_token(found_user.id)
         refresh_token = create_refresh_token(found_user.id)
         refresh_token_data = decode_token(refresh_token)
 
         db_refresh_token = Refresh(
             user_id=found_user.id,
             jti=refresh_token_data.jti,
-            expires_at=refresh_token_data.exp,
+            expires_at=datetime.fromtimestamp(timestamp=refresh_token_data.exp, tz=timezone.utc),
         )
 
         self.db.add(db_refresh_token)
@@ -117,7 +113,7 @@ class AuthService:
             )
 
             logger.info("User logged out successfully: %s", refresh_token_data.sub)
-        except Exception:
+        except HTTPException:
             logger.warning("Attempted logout with invalid token")
 
     def revoke_all_user_tokens(
@@ -134,6 +130,9 @@ class AuthService:
     ):
         refresh_token_data = decode_token(refresh_token)
 
+        if refresh_token_data.type != "refresh":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+
         stmt = delete(Refresh).where(Refresh.jti == refresh_token_data.jti).returning(Refresh)
         result = self.db.execute(stmt)
         found_token = result.scalar_one_or_none()
@@ -149,22 +148,25 @@ class AuthService:
             )
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
 
+        if found_token.expires_at < datetime.now(timezone.utc):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+
         found_user = self.db.query(User).filter(User.id == found_token.user_id).first()
 
         if found_user is None:
             logger.warning("User not found: %s", found_token.user_id)
             raise HTTPException(status_code=401, detail="User not found.") from None
 
-        new_access_token = create_access_token(
-            found_user.id, found_user.role, found_user.is_verified
-        )
+        new_access_token = create_access_token(found_user.id)
 
         new_refresh_token = create_refresh_token(found_token.user_id)
         new_refresh_token_data = decode_token(new_refresh_token)
 
         new_refresh_token_db = Refresh(
             user_id=found_token.user_id,
-            expires_at=new_refresh_token_data.exp,
+            expires_at=datetime.fromtimestamp(
+                timestamp=new_refresh_token_data.exp, tz=timezone.utc
+            ),
             jti=new_refresh_token_data.jti,
         )
 
@@ -181,7 +183,7 @@ class AuthService:
         user_id: UUID,
     ):
         user_email = await run_in_threadpool(
-            self.db.query(User.email).filter(User.id == user_id).scalar()
+            lambda: self.db.query(User.email).filter(User.id == user_id).scalar()
         )
         if user_email is None:
             logger.warning("User not found: %s", user_id)

@@ -1,8 +1,9 @@
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Self
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, model_validator
 
 
 class User(BaseModel):
@@ -11,8 +12,8 @@ class User(BaseModel):
     email: EmailStr
 
     is_verified: bool = False
-    rule: str = "user"
-    id: str = Field(default_factory=lambda: str(uuid4()))
+    role: str = "user"
+    id: UUID = Field(default_factory=lambda: uuid4())
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
     model_config = ConfigDict(from_attributes=True)
@@ -26,13 +27,15 @@ class UserRegister(BaseModel):
     username: str
     first_name: str
     email: EmailStr
-    password: str
-    password_confirm: str
+    password: SecretStr = Field(min_length=8, max_length=32)
+    password_confirm: SecretStr = Field(min_length=8, max_length=32)
 
     @model_validator(mode="after")
     def check_passwords_match(self) -> Self:
         if self.password != self.password_confirm:
             raise ValueError("Passwords do not match")
+        if not bool(re.fullmatch(r"[!-~]+", self.password.get_secret_value())):
+            raise ValueError("Invalid characters in password")
         return self
 
 
@@ -59,8 +62,10 @@ class UserVerificationInDB(BaseModel):
 class UserVerify(BaseModel):
     code: str
 
+
 class ForgotPassword(BaseModel):
     email: EmailStr
+
 
 class ResetPassword(BaseModel):
     token: str
@@ -74,6 +79,7 @@ class ResetPassword(BaseModel):
             raise ValueError("New passwords do not match")
         return self
 
+
 class ChangePassword(BaseModel):
     old_password: str
     new_password: str
@@ -84,6 +90,7 @@ class ChangePassword(BaseModel):
         if self.new_password != self.new_password_confirm:
             raise ValueError("New passwords do not match")
         return self
+
 
 class MessageResponse(BaseModel):
     message: str

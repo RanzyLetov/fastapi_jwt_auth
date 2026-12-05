@@ -14,6 +14,7 @@ app.add_middleware(
     allow_origins=settings.CORS_ORIGINS,
     allow_methods=["*"],
     allow_headers=["Authorization", "Content-Type"],
+    allow_credentials=True,
 )
 
 app.state.limiter = limiter

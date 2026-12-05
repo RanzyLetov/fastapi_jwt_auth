@@ -1,4 +1,6 @@
 from uuid import UUID
+
+
 class AppException(Exception):
     pass
 
@@ -9,6 +11,7 @@ class InfrastructureException(AppException):
 
 class EmailDeliveryError(InfrastructureException):
     pass
+
 
 class UserNotFoundError(AppException):
     def __init__(self, user_id: UUID):

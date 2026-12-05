@@ -8,11 +8,14 @@ from fastapi import (
     HTTPException,
     Request,
     Response,
-    status,
 )
 from fastapi.security import OAuth2PasswordRequestForm
 
-from app.api.v1.dependencies import get_auth_service, get_token_from_header
+from app.api.v1.dependencies import (
+    get_auth_service,
+    require_access_token,
+    require_verified_user,
+)
 from app.core.logger import logger
 from app.core.rate_limiter import limiter
 from app.schemas.token import TokenData, TokenRefresh
@@ -33,19 +36,14 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 @router.post("/register")
 def register(payload: UserRegister, service: Annotated[AuthService, Depends(get_auth_service)]):
-    try:
-        service.create_user(
-            username=payload.username,
-            first_name=payload.first_name,
-            email=payload.email,
-            password=payload.password,
-            password_confirm=payload.password_confirm,
-        )
+    service.create_user(
+        username=payload.username,
+        first_name=payload.first_name,
+        email=payload.email,
+        password=payload.password.get_secret_value(),
+    )
 
-        return MessageResponse(message="Registration successful.")
-
-    except ValueError as err:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(err)) from err
+    return MessageResponse(message="Registration successful.")
 
 
 @router.post("/login")
@@ -56,25 +54,22 @@ def login(
     payload: Annotated[OAuth2PasswordRequestForm, Depends()],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ):
-    try:
-        result = service.authenticate_user(
-            username=payload.username,
-            password=payload.password,
-        )
+    result = service.authenticate_user(
+        login=payload.username,
+        password=payload.password,
+    )
 
-        response.set_cookie(
-            key="refresh_token",
-            value=result["refresh_token"],
-            httponly=True,
-            samesite="lax",
-            secure=False,  # TODO: Set secure=True in production with HTTPS
-        )
+    response.set_cookie(
+        key="refresh_token",
+        value=result["refresh_token"],
+        httponly=True,
+        samesite="lax",
+        secure=False,  # TODO: Set secure=True in production with HTTPS
+    )
 
-        return UserResponse(
-            access_token=result["access_token"], user=User.model_validate(result["user"])
-        )
-    except ValueError as err:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(err)) from err
+    return UserResponse(
+        access_token=result["access_token"], user=User.model_validate(result["user"])
+    )
 
 
 @router.post("/logout")
@@ -94,7 +89,7 @@ def logout(
 @router.post("/logout-all")
 def logout_all(
     response: Response,
-    token_data: Annotated[TokenData, Depends(get_token_from_header)],
+    token_data: Annotated[TokenData, Depends(require_verified_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ):
     service.revoke_all_user_tokens(user_id=token_data.sub)
@@ -113,27 +108,25 @@ def refresh(
     if refresh_token is None:
         logger.warning("Refresh token not found in cookies")
         raise HTTPException(status_code=401, detail="Refresh token not found in cookies") from None
-    try:
-        result = service.rotate_refresh_token(refresh_token=refresh_token)
 
-        response.set_cookie(
-            key="refresh_token",
-            value=result["new_refresh_token"],
-            httponly=True,
-            samesite="lax",
-            secure=False,  # TODO: Set secure=True in production with HTTPS
-        )
+    result = service.rotate_refresh_token(refresh_token=refresh_token)
 
-        return TokenRefresh(access_token=result["new_access_token"])
-    except ValueError as err:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(err)) from err
+    response.set_cookie(
+        key="refresh_token",
+        value=result["new_refresh_token"],
+        httponly=True,
+        samesite="lax",
+        secure=False,  # TODO: Set secure=True in production with HTTPS
+    )
+
+    return TokenRefresh(access_token=result["new_access_token"])
 
 
 @router.post("/resend-code")
 @limiter.limit("5/hour")
 async def send_verification_code(
     request: Request,
-    token_data: Annotated[TokenData, Depends(get_token_from_header)],
+    token_data: Annotated[TokenData, Depends(require_access_token)],
     service: Annotated[AuthService, Depends(get_auth_service)],
     background_tasks: BackgroundTasks,
 ):
@@ -152,7 +145,7 @@ async def send_verification_code(
 def verify_email(
     request: Request,
     payload: UserVerify,
-    token_data: Annotated[TokenData, Depends(get_token_from_header)],
+    token_data: Annotated[TokenData, Depends(require_access_token)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ):
     service.confirm_email(code=payload.code, user_id=token_data.sub)
@@ -197,7 +190,7 @@ def reset_password(
 def change_password(
     request: Request,
     payload: ChangePassword,
-    token_data: Annotated[TokenData, Depends(get_token_from_header)],
+    token_data: Annotated[TokenData, Depends(require_verified_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ):
     service.change_password(

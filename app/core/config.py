@@ -6,11 +6,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    DATABASE_URL: str = Field(default=...)
+    DATABASE_URL: str = Field(...)
 
     ALGORITHM: str = "HS256"
 
-    SECRET_KEY: str = "default_access_fallback_secret"
+    SECRET_KEY: str = Field(...)
 
     DEFAULT_HASHED_PASSWORD: str = "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5GyYILp92S.0i"
 
@@ -18,10 +18,10 @@ class Settings(BaseSettings):
 
     FRONTEND_URL: str = "http://localhost:3000"
 
-    SMTP_HOST: str = Field(default=...)
-    SMTP_PORT: int = Field(default=...)
-    SMTP_USER: EmailStr = Field(default=...)
-    SMTP_PASSWORD: SecretStr = Field(default=...)
+    SMTP_HOST: str = Field(...)
+    SMTP_PORT: int = Field(...)
+    SMTP_USER: EmailStr = Field(...)
+    SMTP_PASSWORD: SecretStr = Field(...)
 
     ROLE_HIERARCHY: ClassVar[dict[str, int]] = {
         "user": 1,
