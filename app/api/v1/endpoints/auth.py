@@ -5,7 +5,6 @@ from fastapi import (
     BackgroundTasks,
     Cookie,
     Depends,
-    HTTPException,
     Request,
     Response,
 )
@@ -16,6 +15,7 @@ from app.api.v1.dependencies import (
     require_access_token,
     require_verified_user,
 )
+from app.core.exceptions import InvalidTokenError
 from app.core.logger import logger
 from app.core.rate_limiter import limiter
 from app.schemas.token import TokenData, TokenRefresh
@@ -107,7 +107,7 @@ def refresh(
 ) -> TokenRefresh:
     if refresh_token is None:
         logger.warning("Refresh token not found in cookies")
-        raise HTTPException(status_code=401, detail="Refresh token not found in cookies") from None
+        raise InvalidTokenError from None
 
     result = service.rotate_refresh_token(refresh_token=refresh_token)
 
@@ -130,14 +130,8 @@ async def send_verification_code(
     service: Annotated[AuthService, Depends(get_auth_service)],
     background_tasks: BackgroundTasks,
 ):
-    try:
-        background_tasks.add_task(service.initiate_email_verification, token_data.sub)
-        return MessageResponse(message="Verification code sent to your email.")
-
-    except RuntimeError:
-        raise HTTPException(
-            status_code=500, detail="Failed to send email, please try again later"
-        ) from None
+    background_tasks.add_task(service.initiate_email_verification, token_data.sub)
+    return MessageResponse(message="Verification code sent to your email.")
 
 
 @router.post("/verify-email")

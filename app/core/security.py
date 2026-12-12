@@ -4,10 +4,10 @@ from uuid import UUID, uuid4
 
 import bcrypt
 import jwt
-from fastapi import HTTPException, status
 from pydantic import ValidationError
 
 from app.core.config import settings
+from app.core.exceptions import InvalidTokenError
 from app.core.logger import logger
 from app.schemas.token import AccessTokenData, RefreshTokenData, TokenData
 
@@ -54,11 +54,10 @@ def create_refresh_token(user_id: UUID) -> str:
 def decode_token(token: str) -> TokenData:
     try:
         decoded_dict = jwt.decode(token, key=settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-    except (HTTPException, ValidationError):
-        logger.warning("Attempted logout with invalid token")
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED) from None
-
-    return TokenData(**decoded_dict)
+        return TokenData(**decoded_dict)
+    except (jwt.PyJWTError, ValidationError) as err:
+        logger.warning("Invalid token: %s", err)
+        raise InvalidTokenError from err
 
 
 def hash_token(string: str):

@@ -2,7 +2,7 @@ import secrets
 from datetime import datetime, timedelta, timezone
 from uuid import UUID
 
-from fastapi import BackgroundTasks, HTTPException, status
+from fastapi import BackgroundTasks
 from fastapi.concurrency import run_in_threadpool
 from pydantic import EmailStr
 from sqlalchemy import delete, or_
@@ -10,7 +10,15 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.session import Session
 
 from app.core.config import settings
-from app.core.exceptions import UserNotFoundError
+from app.core.exceptions import (
+    InvalidCredentialsError,
+    InvalidOldPasswordError,
+    InvalidResetTokenError,
+    InvalidTokenError,
+    InvalidVerificationCodeError,
+    UserAlreadyExistsError,
+    UserNotFoundError,
+)
 from app.core.logger import logger
 from app.core.security import (
     create_access_token,
@@ -37,10 +45,7 @@ class AuthService:
 
         if existing_user:
             logger.warning("Attempted to register with existing email/username: %s", email)
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Email or username already exists.",
-            )
+            raise UserAlreadyExistsError
 
         db_user = User(
             username=username,
@@ -55,10 +60,7 @@ class AuthService:
         try:
             self.db.flush()
         except IntegrityError:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Email or username already exists.",
-            ) from None
+            raise UserAlreadyExistsError from None
 
         logger.info("User registered successfully: %s", db_user.id)
 
@@ -75,11 +77,11 @@ class AuthService:
         if found_user is None:
             verify_password(password=password, hashed_password=settings.DEFAULT_HASHED_PASSWORD)
             logger.warning("Invalid email or password: %s", login)
-            raise HTTPException(status_code=401, detail="Invalid email or password") from None
+            raise InvalidCredentialsError
 
         if not verify_password(password=password, hashed_password=found_user.hashed_password):
             logger.warning("Invalid email or password: %s", login)
-            raise HTTPException(status_code=401, detail="Invalid email or password") from None
+            raise InvalidCredentialsError
 
         access_token = create_access_token(found_user.id)
         refresh_token = create_refresh_token(found_user.id)
@@ -113,7 +115,7 @@ class AuthService:
             )
 
             logger.info("User logged out successfully: %s", refresh_token_data.sub)
-        except HTTPException:
+        except InvalidTokenError:
             logger.warning("Attempted logout with invalid token")
 
     def revoke_all_user_tokens(
@@ -131,7 +133,7 @@ class AuthService:
         refresh_token_data = decode_token(refresh_token)
 
         if refresh_token_data.type != "refresh":
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+            raise InvalidTokenError
 
         stmt = delete(Refresh).where(Refresh.jti == refresh_token_data.jti).returning(Refresh)
         result = self.db.execute(stmt)
@@ -146,16 +148,16 @@ class AuthService:
                 refresh_token_data.sub,
                 refresh_token_data.jti,
             )
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+            raise InvalidTokenError
 
         if found_token.expires_at < datetime.now(timezone.utc):
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED)
+            raise InvalidTokenError
 
         found_user = self.db.query(User).filter(User.id == found_token.user_id).first()
 
         if found_user is None:
             logger.warning("User not found: %s", found_token.user_id)
-            raise HTTPException(status_code=401, detail="User not found.") from None
+            raise InvalidTokenError
 
         new_access_token = create_access_token(found_user.id)
 
@@ -187,7 +189,7 @@ class AuthService:
         )
         if user_email is None:
             logger.warning("User not found: %s", user_id)
-            raise HTTPException(status_code=404, detail="User not found") from None
+            raise UserNotFoundError(user_id)
 
         random_code = str(secrets.randbelow(900000) + 100000)
         hashed_code = hash_token(random_code)
@@ -228,15 +230,13 @@ class AuthService:
 
         if found_entry is None:
             logger.warning("Invalid code or code has expired: %s", user_id)
-            raise HTTPException(
-                status_code=401, detail="Invalid code or code has expired"
-            ) from None
+            raise InvalidVerificationCodeError
 
         found_user = self.db.query(User).filter(User.id == user_id).first()
 
         if found_user is None:
             logger.warning("User not found: %s", user_id)
-            raise HTTPException(status_code=404, detail="User not found") from None
+            raise UserNotFoundError(user_id)
 
         found_user.is_verified = True
 
@@ -278,10 +278,7 @@ class AuthService:
         found_user = self.db.query(User).filter(User.email == email).first()
         if found_user is None:
             logger.warning("Password reset failed: user not found for email %s", email)
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid or expired reset token",
-            )
+            raise InvalidResetTokenError
 
         found_reset = (
             self.db
@@ -297,10 +294,7 @@ class AuthService:
             logger.warning(
                 "Password reset failed: invalid or expired code for user_id %s", found_user.id
             )
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid or expired reset token",
-            )
+            raise InvalidResetTokenError
 
         found_user.hashed_password = hash_password(new_password)
         self.db.delete(found_reset)
@@ -323,10 +317,7 @@ class AuthService:
             logger.warning(
                 "Password change rejected: invalid old password for user_id: %s", user_id
             )
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Invalid old password",
-            )
+            raise InvalidOldPasswordError
 
         found_user.hashed_password = hash_password(new_password)
 
