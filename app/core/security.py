@@ -60,5 +60,5 @@ def decode_token(token: str) -> TokenData:
         raise InvalidTokenError from err
 
 
-def hash_token(string: str):
+def hash_token(string: str) -> str:
     return hashlib.sha256(string.encode("utf-8")).hexdigest()
