@@ -35,7 +35,9 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @router.post("/register")
-def register(payload: UserRegister, service: Annotated[AuthService, Depends(get_auth_service)]):
+def register(
+    payload: UserRegister, service: Annotated[AuthService, Depends(get_auth_service)]
+) -> MessageResponse:
     service.create_user(
         username=payload.username,
         first_name=payload.first_name,
@@ -53,7 +55,7 @@ def login(
     response: Response,
     payload: Annotated[OAuth2PasswordRequestForm, Depends()],
     service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> UserResponse:
     result = service.authenticate_user(
         login=payload.username,
         password=payload.password,
@@ -77,7 +79,7 @@ def logout(
     response: Response,
     service: Annotated[AuthService, Depends(get_auth_service)],
     refresh_token: str | None = Cookie(None),
-):
+) -> MessageResponse:
     if refresh_token:
         service.revoke_refresh_token(refresh_token=refresh_token)
 
@@ -91,7 +93,7 @@ def logout_all(
     response: Response,
     token_data: Annotated[TokenData, Depends(require_verified_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> MessageResponse:
     service.revoke_all_user_tokens(user_id=token_data.sub)
 
     response.delete_cookie(key="refresh_token")
@@ -129,7 +131,7 @@ async def send_verification_code(
     token_data: Annotated[TokenData, Depends(require_access_token)],
     service: Annotated[AuthService, Depends(get_auth_service)],
     background_tasks: BackgroundTasks,
-):
+) -> MessageResponse:
     background_tasks.add_task(service.initiate_email_verification, token_data.sub)
     return MessageResponse(message="Verification code sent to your email.")
 
@@ -141,7 +143,7 @@ def verify_email(
     payload: UserVerify,
     token_data: Annotated[TokenData, Depends(require_access_token)],
     service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> MessageResponse:
     service.confirm_email(code=payload.code, user_id=token_data.sub)
 
     return MessageResponse(message="Email successfully verified.")
@@ -154,7 +156,7 @@ async def forgot_password(
     payload: ForgotPassword,
     service: Annotated[AuthService, Depends(get_auth_service)],
     background_tasks: BackgroundTasks,
-):
+) -> MessageResponse:
 
     service.request_password_reset(payload.email, background_tasks)
 
@@ -169,7 +171,7 @@ def reset_password(
     request: Request,
     payload: ResetPassword,
     service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> MessageResponse:
     service.complete_password_reset(
         token=payload.token,
         email=payload.email,
@@ -186,7 +188,7 @@ def change_password(
     payload: ChangePassword,
     token_data: Annotated[TokenData, Depends(require_verified_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
-):
+) -> MessageResponse:
     service.change_password(
         user_id=token_data.sub,
         old_password=payload.old_password,

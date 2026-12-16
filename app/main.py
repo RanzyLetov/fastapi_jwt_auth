@@ -23,7 +23,7 @@ register_exception_handlers(app)
 
 
 @app.get("/")
-def hello_world():
+def hello_world() -> str:
     return "Hello World!"
 
 
