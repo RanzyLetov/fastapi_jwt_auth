@@ -4,7 +4,7 @@ from uuid import UUID
 
 from fastapi import BackgroundTasks
 from fastapi.concurrency import run_in_threadpool
-from pydantic import EmailStr
+from pydantic import EmailStr, SecretStr
 from sqlalchemy import delete, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm.session import Session
@@ -37,7 +37,7 @@ class AuthService:
         self.db = db
         self.email_service = email_service
 
-    def create_user(self, username: str, first_name: str, email: str, password: str):
+    def create_user(self, username: str, first_name: str, email: str, password: SecretStr):
 
         existing_user = (
             self.db.query(User).filter(or_(User.email == email, User.username == username)).first()
@@ -52,7 +52,7 @@ class AuthService:
             first_name=first_name,
             email=email,
             role="user",
-            hashed_password=hash_password(password),
+            hashed_password=hash_password(password.get_secret_value()),
         )
 
         self.db.add(db_user)
@@ -75,7 +75,10 @@ class AuthService:
         )
 
         if found_user is None:
-            verify_password(password=password, hashed_password=settings.DEFAULT_HASHED_PASSWORD)
+            verify_password(
+                password=password,
+                hashed_password=settings.DEFAULT_HASHED_PASSWORD,
+            )
             logger.warning("Invalid email or password: %s", login)
             raise InvalidCredentialsError
 
@@ -273,7 +276,7 @@ class AuthService:
         self,
         email: EmailStr,
         token: str,
-        new_password: str,
+        new_password: SecretStr,
     ):
         found_user = self.db.query(User).filter(User.email == email).first()
         if found_user is None:
@@ -296,7 +299,7 @@ class AuthService:
             )
             raise InvalidResetTokenError
 
-        found_user.hashed_password = hash_password(new_password)
+        found_user.hashed_password = hash_password(new_password.get_secret_value())
         self.db.delete(found_reset)
         self.revoke_all_user_tokens(found_user.id)
 
@@ -305,21 +308,21 @@ class AuthService:
     def change_password(
         self,
         user_id: UUID,
-        old_password: str,
-        new_password: str,
+        old_password: SecretStr,
+        new_password: SecretStr,
     ):
         found_user = self.db.query(User).filter(User.id == user_id).first()
         if found_user is None:
             logger.warning("Password change failed: user_id %s not found", user_id)
             raise UserNotFoundError(user_id)
 
-        if not verify_password(old_password, found_user.hashed_password):
+        if not verify_password(old_password.get_secret_value(), found_user.hashed_password):
             logger.warning(
                 "Password change rejected: invalid old password for user_id: %s", user_id
             )
             raise InvalidOldPasswordError
 
-        found_user.hashed_password = hash_password(new_password)
+        found_user.hashed_password = hash_password(new_password.get_secret_value())
 
         self.revoke_all_user_tokens(user_id)
         logger.info("Password successfully changed for user_id: %s", user_id)

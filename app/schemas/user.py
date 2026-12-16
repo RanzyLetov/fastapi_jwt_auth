@@ -1,9 +1,39 @@
 import re
 from datetime import datetime, timedelta, timezone
-from typing import Self
+from typing import Annotated, Self
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, SecretStr, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    SecretStr,
+    model_validator,
+)
+
+
+def validate_password_chars(password: SecretStr) -> SecretStr:
+    if not bool(re.fullmatch(r"[!-~]+", password.get_secret_value())):
+        raise ValueError("Invalid characters in password")
+    return password
+
+
+PasswordStr = Annotated[
+    SecretStr, Field(min_length=8, max_length=32), AfterValidator(validate_password_chars)
+]
+
+
+class PasswordConfirmMixin(BaseModel):
+    password: PasswordStr
+    password_confirm: PasswordStr
+
+    @model_validator(mode="after")
+    def check_passwords_match(self) -> Self:
+        if self.password != self.password_confirm:
+            raise ValueError("Passwords do not match")
+        return self
 
 
 class User(BaseModel):
@@ -23,20 +53,10 @@ class UserInDB(User):
     hashed_password: str
 
 
-class UserRegister(BaseModel):
+class UserRegister(PasswordConfirmMixin):
     username: str
     first_name: str
     email: EmailStr
-    password: SecretStr = Field(min_length=8, max_length=32)
-    password_confirm: SecretStr = Field(min_length=8, max_length=32)
-
-    @model_validator(mode="after")
-    def check_passwords_match(self) -> Self:
-        if self.password != self.password_confirm:
-            raise ValueError("Passwords do not match")
-        if not bool(re.fullmatch(r"[!-~]+", self.password.get_secret_value())):
-            raise ValueError("Invalid characters in password")
-        return self
 
 
 class UserResponse(BaseModel):
@@ -67,29 +87,13 @@ class ForgotPassword(BaseModel):
     email: EmailStr
 
 
-class ResetPassword(BaseModel):
+class ResetPassword(PasswordConfirmMixin):
     token: str
     email: EmailStr
-    new_password: str
-    new_password_confirm: str
-
-    @model_validator(mode="after")
-    def check_new_passwords_match(self) -> Self:
-        if self.new_password != self.new_password_confirm:
-            raise ValueError("New passwords do not match")
-        return self
 
 
-class ChangePassword(BaseModel):
-    old_password: str
-    new_password: str
-    new_password_confirm: str
-
-    @model_validator(mode="after")
-    def check_new_passwords_match(self) -> Self:
-        if self.new_password != self.new_password_confirm:
-            raise ValueError("New passwords do not match")
-        return self
+class ChangePassword(PasswordConfirmMixin):
+    old_password: SecretStr
 
 
 class MessageResponse(BaseModel):

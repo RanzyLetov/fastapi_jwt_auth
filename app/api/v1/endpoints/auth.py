@@ -40,7 +40,7 @@ def register(payload: UserRegister, service: Annotated[AuthService, Depends(get_
         username=payload.username,
         first_name=payload.first_name,
         email=payload.email,
-        password=payload.password.get_secret_value(),
+        password=payload.password,
     )
 
     return MessageResponse(message="Registration successful.")
@@ -173,7 +173,7 @@ def reset_password(
     service.complete_password_reset(
         token=payload.token,
         email=payload.email,
-        new_password=payload.new_password,
+        new_password=payload.password,
     )
 
     return MessageResponse(message="Password has been successfully reset.")
@@ -190,7 +190,7 @@ def change_password(
     service.change_password(
         user_id=token_data.sub,
         old_password=payload.old_password,
-        new_password=payload.new_password,
+        new_password=payload.password,
     )
 
     return MessageResponse(message="Password has been successfully changed.")
