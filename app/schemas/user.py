@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Annotated, Self
 from uuid import UUID, uuid4
 
@@ -49,10 +49,6 @@ class User(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class UserInDB(User):
-    hashed_password: str
-
-
 class UserRegister(PasswordConfirmMixin):
     username: str
     first_name: str
@@ -62,21 +58,6 @@ class UserRegister(PasswordConfirmMixin):
 class UserResponse(BaseModel):
     access_token: str
     user: User
-
-
-class UserRefreshInDBSchema(BaseModel):
-    user_id: str
-    expires_at: datetime
-
-    jti: str = Field(default_factory=lambda: str(uuid4()))
-
-
-class UserVerificationInDB(BaseModel):
-    user_id: str
-    code: str
-    expires_at: datetime = Field(
-        default_factory=lambda: datetime.now(timezone.utc) + timedelta(minutes=15)
-    )
 
 
 class UserVerify(BaseModel):
