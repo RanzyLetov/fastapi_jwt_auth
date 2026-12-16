@@ -22,11 +22,6 @@ app.state.limiter = limiter
 register_exception_handlers(app)
 
 
-@app.get("/")
-def hello_world() -> str:
-    return "Hello World!"
-
-
 app.include_router(auth_router, prefix="/api")
 
 if __name__ == "__main__":
