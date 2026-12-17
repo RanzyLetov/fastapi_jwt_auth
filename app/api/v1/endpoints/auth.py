@@ -18,7 +18,7 @@ from app.api.v1.dependencies import (
 from app.core.exceptions import InvalidTokenError
 from app.core.logger import logger
 from app.core.rate_limiter import limiter
-from app.schemas.token import TokenData, TokenRefresh
+from app.schemas.token import AccessTokenData, TokenRefresh
 from app.schemas.user import (
     ChangePassword,
     ForgotPassword,
@@ -91,7 +91,7 @@ def logout(
 @router.post("/logout-all")
 def logout_all(
     response: Response,
-    token_data: Annotated[TokenData, Depends(require_verified_user)],
+    token_data: Annotated[AccessTokenData, Depends(require_verified_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
     service.revoke_all_user_tokens(user_id=token_data.sub)
@@ -128,7 +128,7 @@ def refresh(
 @limiter.limit("5/hour")
 async def send_verification_code(
     request: Request,
-    token_data: Annotated[TokenData, Depends(require_access_token)],
+    token_data: Annotated[AccessTokenData, Depends(require_access_token)],
     service: Annotated[AuthService, Depends(get_auth_service)],
     background_tasks: BackgroundTasks,
 ) -> MessageResponse:
@@ -141,7 +141,7 @@ async def send_verification_code(
 def verify_email(
     request: Request,
     payload: UserVerify,
-    token_data: Annotated[TokenData, Depends(require_access_token)],
+    token_data: Annotated[AccessTokenData, Depends(require_access_token)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
     service.confirm_email(code=payload.code, user_id=token_data.sub)
@@ -186,7 +186,7 @@ def reset_password(
 def change_password(
     request: Request,
     payload: ChangePassword,
-    token_data: Annotated[TokenData, Depends(require_verified_user)],
+    token_data: Annotated[AccessTokenData, Depends(require_verified_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
     service.change_password(

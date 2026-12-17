@@ -13,18 +13,17 @@ from app.core.exceptions import (
 )
 from app.core.security import decode_token
 from app.models.user import User
-from app.schemas.token import TokenData
+from app.schemas.token import AccessTokenData
 from app.services.auth_services import AuthService
 from app.services.email_service import EmailService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login")
 
 
-def require_access_token(token: Annotated[str, Depends(oauth2_scheme)]) -> TokenData:
-    token_dict = decode_token(token)
-    if token_dict.type != "access":
-        raise InvalidTokenError
-    return token_dict
+def require_access_token(
+    token: Annotated[str, Depends(oauth2_scheme)],
+) -> AccessTokenData:
+    return decode_token(token, AccessTokenData)
 
 
 def get_email_service() -> EmailService:
@@ -32,9 +31,9 @@ def get_email_service() -> EmailService:
 
 
 def require_verified_user(
-    token_data: Annotated[TokenData, Depends(require_access_token)],
+    token_data: Annotated[AccessTokenData, Depends(require_access_token)],
     db: Annotated[Session, Depends(get_db)],
-) -> TokenData:
+) -> AccessTokenData:
     user = db.query(User).filter(User.id == token_data.sub).first()
     if user is None:
         raise InvalidTokenError
@@ -55,8 +54,8 @@ def get_auth_service(
 def require_role(min_role: str):
     def role_checker(
         db: Annotated[Session, Depends(get_db)],
-        user_token: Annotated[TokenData, Depends(require_access_token)],
-    ) -> TokenData:
+        user_token: Annotated[AccessTokenData, Depends(require_access_token)],
+    ) -> AccessTokenData:
         user: User = db.query(User).filter(User.id == user_token.sub).first()
 
         if user is None:

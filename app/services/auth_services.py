@@ -29,6 +29,7 @@ from app.core.security import (
     verify_password,
 )
 from app.models.user import PasswordReset, Refresh, User, Verification
+from app.schemas.token import RefreshTokenData
 from app.services.email_service import EmailService
 
 
@@ -37,14 +38,20 @@ class AuthService:
         self.db = db
         self.email_service = email_service
 
-    def create_user(self, username: str, first_name: str, email: str, password: SecretStr):
+    def create_user(
+        self, username: str, first_name: str, email: str, password: SecretStr
+    ):
 
         existing_user = (
-            self.db.query(User).filter(or_(User.email == email, User.username == username)).first()
+            self.db.query(User)
+            .filter(or_(User.email == email, User.username == username))
+            .first()
         )
 
         if existing_user:
-            logger.warning("Attempted to register with existing email/username: %s", email)
+            logger.warning(
+                "Attempted to register with existing email/username: %s", email
+            )
             raise UserAlreadyExistsError
 
         db_user = User(
@@ -71,7 +78,9 @@ class AuthService:
     ):
 
         found_user = (
-            self.db.query(User).filter(or_(User.username == login, User.email == login)).first()
+            self.db.query(User)
+            .filter(or_(User.username == login, User.email == login))
+            .first()
         )
 
         if found_user is None:
@@ -82,18 +91,22 @@ class AuthService:
             logger.warning("Invalid email or password: %s", login)
             raise InvalidCredentialsError
 
-        if not verify_password(password=password, hashed_password=found_user.hashed_password):
+        if not verify_password(
+            password=password, hashed_password=found_user.hashed_password
+        ):
             logger.warning("Invalid email or password: %s", login)
             raise InvalidCredentialsError
 
         access_token = create_access_token(found_user.id)
         refresh_token = create_refresh_token(found_user.id)
-        refresh_token_data = decode_token(refresh_token)
+        refresh_token_data = decode_token(refresh_token, RefreshTokenData)
 
         db_refresh_token = Refresh(
             user_id=found_user.id,
             jti=refresh_token_data.jti,
-            expires_at=datetime.fromtimestamp(timestamp=refresh_token_data.exp, tz=timezone.utc),
+            expires_at=datetime.fromtimestamp(
+                timestamp=refresh_token_data.exp, tz=timezone.utc
+            ),
         )
 
         self.db.add(db_refresh_token)
@@ -111,7 +124,7 @@ class AuthService:
         refresh_token: str,
     ):
         try:
-            refresh_token_data = decode_token(refresh_token)
+            refresh_token_data = decode_token(refresh_token, RefreshTokenData)
 
             self.db.query(Refresh).filter(Refresh.jti == refresh_token_data.jti).delete(
                 synchronize_session=False
@@ -125,7 +138,9 @@ class AuthService:
         self,
         user_id: UUID,
     ):
-        self.db.query(Refresh).filter(Refresh.user_id == user_id).delete(synchronize_session=False)
+        self.db.query(Refresh).filter(Refresh.user_id == user_id).delete(
+            synchronize_session=False
+        )
 
         logger.info("User logged out successfully: %s", user_id)
 
@@ -133,19 +148,20 @@ class AuthService:
         self,
         refresh_token: str,
     ):
-        refresh_token_data = decode_token(refresh_token)
+        refresh_token_data = decode_token(refresh_token, RefreshTokenData)
 
-        if refresh_token_data.type != "refresh":
-            raise InvalidTokenError
-
-        stmt = delete(Refresh).where(Refresh.jti == refresh_token_data.jti).returning(Refresh)
+        stmt = (
+            delete(Refresh)
+            .where(Refresh.jti == refresh_token_data.jti)
+            .returning(Refresh)
+        )
         result = self.db.execute(stmt)
         found_token = result.scalar_one_or_none()
 
         if found_token is None:
-            self.db.query(Refresh).filter(Refresh.user_id == refresh_token_data.sub).delete(
-                synchronize_session=False
-            )
+            self.db.query(Refresh).filter(
+                Refresh.user_id == refresh_token_data.sub
+            ).delete(synchronize_session=False)
             logger.warning(
                 "Invalid or reused refresh token. User ID: %s, JTI: %s",
                 refresh_token_data.sub,
@@ -165,7 +181,7 @@ class AuthService:
         new_access_token = create_access_token(found_user.id)
 
         new_refresh_token = create_refresh_token(found_token.user_id)
-        new_refresh_token_data = decode_token(new_refresh_token)
+        new_refresh_token_data = decode_token(new_refresh_token, RefreshTokenData)
 
         new_refresh_token_db = Refresh(
             user_id=found_token.user_id,
@@ -211,7 +227,9 @@ class AuthService:
             )
             self.db.add(db_verification)
 
-        await self.email_service.send_verification_code(code=random_code, email=user_email)
+        await self.email_service.send_verification_code(
+            code=random_code, email=user_email
+        )
 
         logger.info("Verification code sent for user_id: %s", user_id)
 
@@ -221,8 +239,7 @@ class AuthService:
         user_id: UUID,
     ):
         found_entry = (
-            self.db
-            .query(Verification)
+            self.db.query(Verification)
             .filter(
                 Verification.user_id == user_id,
                 Verification.code == hash_token(code),
@@ -247,19 +264,25 @@ class AuthService:
 
         logger.info("Email verified successfully: %s", user_id)
 
-    def request_password_reset(self, email: EmailStr, background_tasks: BackgroundTasks):
+    def request_password_reset(
+        self, email: EmailStr, background_tasks: BackgroundTasks
+    ):
         found_user = self.db.query(User).filter(User.email == email).first()
 
         if found_user is None:
             logger.warning("User not found: %s", email)
             return
 
-        self.db.query(PasswordReset).filter(PasswordReset.user_id == found_user.id).delete()
+        self.db.query(PasswordReset).filter(
+            PasswordReset.user_id == found_user.id
+        ).delete()
 
         reset_token = str(secrets.token_urlsafe(32))
         hashed_token = hash_token(reset_token)
 
-        reset_link = f"{settings.FRONTEND_URL}/reset-password?token={reset_token}&email={email}"
+        reset_link = (
+            f"{settings.FRONTEND_URL}/reset-password?token={reset_token}&email={email}"
+        )
 
         password_reset_db = PasswordReset(
             user_id=found_user.id,
@@ -284,8 +307,7 @@ class AuthService:
             raise InvalidResetTokenError
 
         found_reset = (
-            self.db
-            .query(PasswordReset)
+            self.db.query(PasswordReset)
             .filter(
                 PasswordReset.user_id == found_user.id,
                 PasswordReset.token == hash_token(token),
@@ -295,7 +317,8 @@ class AuthService:
         )
         if found_reset is None:
             logger.warning(
-                "Password reset failed: invalid or expired code for user_id %s", found_user.id
+                "Password reset failed: invalid or expired code for user_id %s",
+                found_user.id,
             )
             raise InvalidResetTokenError
 
@@ -316,9 +339,12 @@ class AuthService:
             logger.warning("Password change failed: user_id %s not found", user_id)
             raise UserNotFoundError(user_id)
 
-        if not verify_password(old_password.get_secret_value(), found_user.hashed_password):
+        if not verify_password(
+            old_password.get_secret_value(), found_user.hashed_password
+        ):
             logger.warning(
-                "Password change rejected: invalid old password for user_id: %s", user_id
+                "Password change rejected: invalid old password for user_id: %s",
+                user_id,
             )
             raise InvalidOldPasswordError
 

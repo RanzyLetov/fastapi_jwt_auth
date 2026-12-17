@@ -1,5 +1,6 @@
 import hashlib
 from datetime import datetime, timedelta, timezone
+from typing import TypeVar
 from uuid import UUID, uuid4
 
 import bcrypt
@@ -10,6 +11,8 @@ from app.core.config import settings
 from app.core.exceptions import InvalidTokenError
 from app.core.logger import logger
 from app.schemas.token import AccessTokenData, RefreshTokenData, TokenData
+
+T = TypeVar("T", bound=TokenData)
 
 
 def hash_password(password: str) -> str:
@@ -51,10 +54,12 @@ def create_refresh_token(user_id: UUID) -> str:
     return jwt.encode(payload, key=settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def decode_token(token: str) -> TokenData:
+def decode_token(token: str, model: type[T]) -> T:
     try:
-        decoded_dict = jwt.decode(token, key=settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
-        return TokenData(**decoded_dict)
+        decoded_dict = jwt.decode(
+            token, key=settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
+        )
+        return model(**decoded_dict)
     except (jwt.PyJWTError, ValidationError) as err:
         logger.warning("Invalid token: %s", err)
         raise InvalidTokenError from err
