@@ -21,7 +21,9 @@ class EmailService:
         try:
             await self.fm.send_message(message)
         except Exception as exc:
-            logger.error("Failed to send verification email to %s", email, exc_info=True)
+            logger.error(
+                "Failed to send verification email to %s", email, exc_info=True
+            )
             raise EmailDeliveryError("Failed to send email") from exc
 
     async def send_reset_code(self, link: str, email: EmailStr):

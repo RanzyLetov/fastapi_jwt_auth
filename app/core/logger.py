@@ -12,7 +12,9 @@ def get_logger():
         file_logger = logging.FileHandler(log_file_path, mode="a", encoding="utf-8")
         console_logger = logging.StreamHandler()
 
-        formatter = logging.Formatter("%(asctime)s | %(name)s | %(levelname)s | %(message)s")
+        formatter = logging.Formatter(
+            "%(asctime)s | %(name)s | %(levelname)s | %(message)s"
+        )
 
         file_logger.setFormatter(formatter)
         console_logger.setFormatter(formatter)

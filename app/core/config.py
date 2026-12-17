@@ -12,7 +12,9 @@ class Settings(BaseSettings):
 
     SECRET_KEY: str = Field(...)
 
-    DEFAULT_HASHED_PASSWORD: str = "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5GyYILp92S.0i"
+    DEFAULT_HASHED_PASSWORD: str = (
+        "$2b$12$LQv3c1yqBWVHxkd0LHAkCOYz6TtxMQJqhN8/LewY5GyYILp92S.0i"
+    )
 
     CORS_ORIGINS: Any = ["http://localhost:3000"]
 

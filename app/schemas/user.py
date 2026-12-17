@@ -21,7 +21,9 @@ def validate_password_chars(password: SecretStr) -> SecretStr:
 
 
 PasswordStr = Annotated[
-    SecretStr, Field(min_length=8, max_length=32), AfterValidator(validate_password_chars)
+    SecretStr,
+    Field(min_length=8, max_length=32),
+    AfterValidator(validate_password_chars),
 ]
 
 
