@@ -12,6 +12,7 @@ from fastapi.security import OAuth2PasswordRequestForm
 
 from app.api.v1.dependencies import (
     get_auth_service,
+    get_email_service,
     require_access_token,
     require_verified_user,
 )
@@ -29,16 +30,17 @@ from app.schemas.user import (
     UserResponse,
     UserVerify,
 )
-from app.services.auth_services import AuthService
+from app.services.auth_service import AuthService
+from app.services.email_service import EmailService
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @router.post("/register")
-def register(
+async def register(
     payload: UserRegister, service: Annotated[AuthService, Depends(get_auth_service)]
 ) -> MessageResponse:
-    service.create_user(
+    await service.create_user(
         username=payload.username,
         first_name=payload.first_name,
         email=payload.email,
@@ -50,13 +52,13 @@ def register(
 
 @router.post("/login")
 @limiter.limit("5/minute")
-def login(
+async def login(
     request: Request,
     response: Response,
     payload: Annotated[OAuth2PasswordRequestForm, Depends()],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> UserResponse:
-    result = service.authenticate_user(
+    result = await service.authenticate_user(
         login=payload.username,
         password=payload.password,
     )
@@ -75,13 +77,13 @@ def login(
 
 
 @router.post("/logout")
-def logout(
+async def logout(
     response: Response,
     service: Annotated[AuthService, Depends(get_auth_service)],
     refresh_token: str | None = Cookie(None),
 ) -> MessageResponse:
     if refresh_token:
-        service.revoke_refresh_token(refresh_token=refresh_token)
+        await service.revoke_refresh_token(refresh_token=refresh_token)
 
     response.delete_cookie(key="refresh_token")
 
@@ -89,12 +91,12 @@ def logout(
 
 
 @router.post("/logout-all")
-def logout_all(
+async def logout_all(
     response: Response,
     token_data: Annotated[AccessTokenData, Depends(require_verified_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
-    service.revoke_all_user_tokens(user_id=token_data.sub)
+    await service.revoke_all_user_tokens(user_id=token_data.sub)
 
     response.delete_cookie(key="refresh_token")
 
@@ -102,7 +104,7 @@ def logout_all(
 
 
 @router.post("/refresh")
-def refresh(
+async def refresh(
     response: Response,
     service: Annotated[AuthService, Depends(get_auth_service)],
     refresh_token: str | None = Cookie(None),
@@ -111,7 +113,7 @@ def refresh(
         logger.warning("Refresh token not found in cookies")
         raise InvalidTokenError from None
 
-    result = service.rotate_refresh_token(refresh_token=refresh_token)
+    result = await service.rotate_refresh_token(refresh_token=refresh_token)
 
     response.set_cookie(
         key="refresh_token",
@@ -128,23 +130,30 @@ def refresh(
 @limiter.limit("5/hour")
 async def send_verification_code(
     request: Request,
-    token_data: Annotated[AccessTokenData, Depends(require_access_token)],
-    service: Annotated[AuthService, Depends(get_auth_service)],
     background_tasks: BackgroundTasks,
+    token_data: Annotated[AccessTokenData, Depends(require_access_token)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    email_service: Annotated[EmailService, Depends(get_email_service)],
 ) -> MessageResponse:
-    background_tasks.add_task(service.initiate_email_verification, token_data.sub)
+    code, user_email = await auth_service.prepare_email_verification(token_data.sub)
+    background_tasks.add_task(
+        email_service.send_verification_email,
+        code=code,
+        email=user_email,
+    )
+    logger.info("Verification email queued for user_id=%s", token_data.sub)
     return MessageResponse(message="Verification code sent to your email.")
 
 
 @router.post("/verify-email")
 @limiter.limit("5/minute")
-def verify_email(
+async def verify_email(
     request: Request,
     payload: UserVerify,
     token_data: Annotated[AccessTokenData, Depends(require_access_token)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
-    service.confirm_email(code=payload.code, user_id=token_data.sub)
+    await service.confirm_email(code=payload.code, user_id=token_data.sub)
 
     return MessageResponse(message="Email successfully verified.")
 
@@ -154,11 +163,15 @@ def verify_email(
 async def forgot_password(
     request: Request,
     payload: ForgotPassword,
-    service: Annotated[AuthService, Depends(get_auth_service)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    email_service: Annotated[EmailService, Depends(get_email_service)],
     background_tasks: BackgroundTasks,
 ) -> MessageResponse:
+    reset_data = await auth_service.request_password_reset(payload.email)
 
-    service.request_password_reset(payload.email, background_tasks)
+    if reset_data is not None:
+        reset_link, email = reset_data
+        background_tasks.add_task(email_service.send_reset_email, reset_link, email)
 
     return MessageResponse(
         message="If the email is registered, a password reset code has been sent."
@@ -167,12 +180,12 @@ async def forgot_password(
 
 @router.post("/reset-password")
 @limiter.limit("5/minute")
-def reset_password(
+async def reset_password(
     request: Request,
     payload: ResetPassword,
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
-    service.complete_password_reset(
+    await service.complete_password_reset(
         token=payload.token,
         email=payload.email,
         new_password=payload.password,
@@ -183,13 +196,13 @@ def reset_password(
 
 @router.post("/change-password")
 @limiter.limit("3/hour")
-def change_password(
+async def change_password(
     request: Request,
     payload: ChangePassword,
     token_data: Annotated[AccessTokenData, Depends(require_verified_user)],
     service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
-    service.change_password(
+    await service.change_password(
         user_id=token_data.sub,
         old_password=payload.old_password,
         new_password=payload.password,

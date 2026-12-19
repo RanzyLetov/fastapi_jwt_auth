@@ -10,7 +10,7 @@ class EmailService:
     def __init__(self):
         self.fm = FastMail(email_config)
 
-    async def send_verification_code(self, code: str, email: str):
+    async def send_verification_email(self, code: str, email: str):
         message = MessageSchema(
             subject="Verification Code",
             body=code,
@@ -20,13 +20,12 @@ class EmailService:
 
         try:
             await self.fm.send_message(message)
+            logger.info("Verification email sent to %s", email)
         except Exception as exc:
-            logger.error(
-                "Failed to send verification email to %s", email, exc_info=True
-            )
+            logger.exception("Failed to send verification email to %s", email)
             raise EmailDeliveryError("Failed to send email") from exc
 
-    async def send_reset_code(self, link: str, email: EmailStr):
+    async def send_reset_email(self, link: str, email: EmailStr):
         message = MessageSchema(
             subject="Reset link",
             body=link,

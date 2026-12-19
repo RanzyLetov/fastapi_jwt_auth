@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import TypeVar
@@ -15,8 +16,16 @@ from app.schemas.token import AccessTokenData, RefreshTokenData, TokenData
 T = TypeVar("T", bound=TokenData)
 
 
+async def hash_password_async(password: str) -> str:
+    return await asyncio.to_thread(hash_password, password)
+
+
 def hash_password(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+async def verify_password_async(password: str, hashed_password: str) -> bool:
+    return await asyncio.to_thread(verify_password, password, hashed_password)
 
 
 def verify_password(password: str, hashed_password: str) -> bool:

@@ -2,7 +2,8 @@ from typing import Annotated
 
 from fastapi import Depends
 from fastapi.security import OAuth2PasswordBearer
-from sqlalchemy.orm import Session
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.database import get_db
@@ -14,7 +15,7 @@ from app.core.exceptions import (
 from app.core.security import decode_token
 from app.models.user import User
 from app.schemas.token import AccessTokenData
-from app.services.auth_services import AuthService
+from app.services.auth_service import AuthService
 from app.services.email_service import EmailService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login")
@@ -30,11 +31,12 @@ def get_email_service() -> EmailService:
     return EmailService()
 
 
-def require_verified_user(
+async def require_verified_user(
     token_data: Annotated[AccessTokenData, Depends(require_access_token)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> AccessTokenData:
-    user = db.query(User).filter(User.id == token_data.sub).first()
+    user_stmt = select(User).where(User.id == token_data.sub)
+    user = (await db.execute(user_stmt)).scalar_one_or_none()
     if user is None:
         raise InvalidTokenError
 
@@ -45,19 +47,18 @@ def require_verified_user(
 
 
 def get_auth_service(
-    db: Annotated[Session, Depends(get_db)],
-    email_service: Annotated[EmailService, Depends(get_email_service)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> AuthService:
-    return AuthService(db, email_service)
+    return AuthService(db)
 
 
 def require_role(min_role: str):
-    def role_checker(
-        db: Annotated[Session, Depends(get_db)],
+    async def role_checker(
+        db: Annotated[AsyncSession, Depends(get_db)],
         user_token: Annotated[AccessTokenData, Depends(require_access_token)],
     ) -> AccessTokenData:
-        user: User = db.query(User).filter(User.id == user_token.sub).first()
-
+        user_stmt = select(User).where(User.id == user_token.sub)
+        user = (await db.execute(user_stmt)).scalar_one_or_none()
         if user is None:
             raise InvalidTokenError
 
