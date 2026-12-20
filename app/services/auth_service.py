@@ -218,20 +218,18 @@ class AuthService:
         code: str,
         user_id: UUID,
     ):
-        ver_stmt = (
-            delete(Verification)
-            .where(
-                Verification.user_id == user_id,
-                Verification.code == hash_token(code),
-                Verification.expires_at > datetime.now(timezone.utc),
-            )
-            .returning(Verification)
+        ver_stmt = select(Verification).where(
+            Verification.user_id == user_id,
+            Verification.code == hash_token(code),
+            Verification.expires_at > datetime.now(timezone.utc),
         )
         found_entry = (await self.db.execute(ver_stmt)).scalar_one_or_none()
 
         if found_entry is None:
             logger.warning("Invalid code or code has expired: %s", user_id)
             raise InvalidVerificationCodeError
+
+        await self.db.delete(found_entry)
 
         user_stmt = select(User).where(User.id == user_id)
         found_user = (await self.db.execute(user_stmt)).scalar_one_or_none()
