@@ -147,6 +147,7 @@ class AuthService:
         if found_token is None:
             del_stmt = delete(Refresh).where(Refresh.user_id == refresh_token_data.sub)
             await self.db.execute(del_stmt)
+            await self.db.commit()
 
             logger.warning(
                 "Invalid or reused refresh token. User ID: %s, JTI: %s",
@@ -156,12 +157,14 @@ class AuthService:
             raise InvalidTokenError
 
         if found_token.expires_at < datetime.now(timezone.utc):
+            await self.db.commit()
             raise InvalidTokenError
 
         user_stmt = select(User).where(User.id == found_token.user_id)
         found_user = (await self.db.execute(user_stmt)).scalar_one_or_none()
 
         if found_user is None:
+            await self.db.commit()
             logger.warning("User not found: %s", found_token.user_id)
             raise InvalidTokenError
 
