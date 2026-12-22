@@ -17,8 +17,15 @@ from app.models.user import User
 from app.schemas.token import AccessTokenData
 from app.services.auth_service import AuthService
 from app.services.email_service import EmailService
+from app.services.health_service import HealthService
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="api/auth/login")
+
+
+def get_health_service(
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> HealthService:
+    return HealthService(db)
 
 
 def require_access_token(

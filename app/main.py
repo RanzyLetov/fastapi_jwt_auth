@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.endpoints.auth import router as auth_router
+from app.api.v1.endpoints.health import router as health_router
 from app.core.config import settings
 from app.core.database import engine
 from app.core.handlers import register_exception_handlers
@@ -31,6 +32,7 @@ app.state.limiter = limiter
 
 register_exception_handlers(app)
 
+app.include_router(health_router)
 app.include_router(auth_router, prefix="/api")
 
 
