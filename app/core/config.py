@@ -8,6 +8,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     DATABASE_URL: str = Field(...)
 
+    RATE_LIMIT_STORAGE_URI: str = "memory://"
+    FORWARDED_ALLOW_IPS: str = "127.0.0.1"
+
     ALGORITHM: str = "HS256"
 
     SECRET_KEY: str = Field(...)
