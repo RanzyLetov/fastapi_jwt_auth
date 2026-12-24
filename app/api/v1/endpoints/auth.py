@@ -37,8 +37,11 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @router.post("/register")
+@limiter.limit("5/hour")
 async def register(
-    payload: UserRegister, service: Annotated[AuthService, Depends(get_auth_service)]
+    request: Request,
+    payload: UserRegister,
+    service: Annotated[AuthService, Depends(get_auth_service)],
 ) -> MessageResponse:
     await service.create_user(
         username=payload.username,
