@@ -37,7 +37,13 @@ app = FastAPI(lifespan=lifespan)
 # ASGI server is launched (uvicorn CLI, gunicorn, fastapi run, __main__).
 app.add_middleware(
     ProxyHeadersMiddleware,
-    trusted_hosts=settings.FORWARDED_ALLOW_IPS,
+    trusted_hosts=(
+        "*"
+        if settings.FORWARDED_ALLOW_IPS.strip() == "*"
+        else [
+            ip.strip() for ip in settings.FORWARDED_ALLOW_IPS.split(",") if ip.strip()
+        ]
+    ),
 )
 
 app.add_middleware(
