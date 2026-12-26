@@ -16,6 +16,7 @@ from app.api.v1.dependencies import (
     require_access_token,
     require_verified_user,
 )
+from app.core.config import settings
 from app.core.exceptions import InvalidTokenError
 from app.core.logger import logger
 from app.core.rate_limiter import limiter
@@ -71,7 +72,7 @@ async def login(
         value=result["refresh_token"],
         httponly=True,
         samesite="lax",
-        secure=False,  # TODO: Set secure=True in production with HTTPS
+        secure=settings.COOKIE_SECURE,
     )
 
     return UserResponse(
@@ -88,7 +89,12 @@ async def logout(
     if refresh_token:
         await service.revoke_refresh_token(refresh_token=refresh_token)
 
-    response.delete_cookie(key="refresh_token")
+    response.delete_cookie(
+        key="refresh_token",
+        httponly=True,
+        samesite="lax",
+        secure=settings.COOKIE_SECURE,
+    )
 
     return MessageResponse(message="Successfully logged out.")
 
@@ -101,7 +107,12 @@ async def logout_all(
 ) -> MessageResponse:
     await service.revoke_all_user_tokens(user_id=token_data.sub)
 
-    response.delete_cookie(key="refresh_token")
+    response.delete_cookie(
+        key="refresh_token",
+        httponly=True,
+        samesite="lax",
+        secure=settings.COOKIE_SECURE,
+    )
 
     return MessageResponse(message="Successfully logged out.")
 
@@ -123,7 +134,7 @@ async def refresh(
         value=result["new_refresh_token"],
         httponly=True,
         samesite="lax",
-        secure=False,  # TODO: Set secure=True in production with HTTPS
+        secure=settings.COOKIE_SECURE,
     )
 
     return TokenRefresh(access_token=result["new_access_token"])

@@ -21,6 +21,8 @@ class Settings(BaseSettings):
 
     CORS_ORIGINS: Any = ["http://localhost:3000"]
 
+    COOKIE_SECURE: bool = Field(...)
+
     FRONTEND_URL: str = "http://localhost:3000"
 
     SMTP_HOST: str = Field(...)
